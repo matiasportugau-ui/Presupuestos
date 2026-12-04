@@ -816,9 +816,9 @@ async function micToggle(){const b=document.getElementById('lmic');if(!NET||NET.
  if(NET.mic){const tr=NET.mic.getAudioTracks()[0];tr.enabled=!tr.enabled;b.textContent=tr.enabled?'Micrófono abierto':'Micrófono silenciado';b.classList.toggle('on',tr.enabled);return}
  try{NET.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});(NET.roster||[]).forEach(pid=>{if(pid!==ME.id)callPeer(pid)});REM.forEach((r,id)=>callPeer(id));b.textContent='Micrófono abierto';b.classList.add('on');chatAdd('Sistema','Micrófono activado: los demás te escuchan.')}
  catch(e){chatAdd('Sistema','No se pudo usar el micrófono ('+(e.name||e.message)+').')}}
-function afterLive(){document.getElementById('lobby').hidden=true;document.getElementById('livebar').hidden=false;try{const u=new URL(location.href);u.searchParams.set('sala',NET.room);history.replaceState(null,'',u)}catch(e){}
+function afterLive(){showRoomSwimmer(NET.room);document.getElementById('lobby').hidden=true;document.getElementById('livebar').hidden=false;try{const u=new URL(location.href);u.searchParams.set('sala',NET.room);history.replaceState(null,'',u)}catch(e){}
  chatAdd('Sistema',NET.mode==='client'?`Entraste a la sala ${NET.room}.`:`Abriste la sala ${NET.room}. Pasá el link para que entren.`);netUI();if(!WALK.mode)walkStart('tp');try{NET.send(myState())}catch(e){}}
-function stopLive(keepBar){if(NET){try{NET.close()}catch(e){}if(NET.mic)NET.mic.getTracks().forEach(t=>t.stop())}NET=null;[...REM.keys()].forEach(delRemote);const b=document.getElementById('lmic');b.textContent='Activar micrófono';b.classList.remove('on');if(!keepBar)document.getElementById('livebar').hidden=true}
+function stopLive(keepBar){showRoomSwimmer(null);if(NET){try{NET.close()}catch(e){}if(NET.mic)NET.mic.getTracks().forEach(t=>t.stop())}NET=null;[...REM.keys()].forEach(delRemote);const b=document.getElementById('lmic');b.textContent='Activar micrófono';b.classList.remove('on');if(!keepBar)document.getElementById('livebar').hidden=true}
 function netErr(e){const msg=(e&&e.type==='browser-incompatible')||!window.RTCPeerConnection?'Este navegador o esta vista no permite conexiones en vivo. Abrí el link web del recorrido en Chrome, Safari o Edge.':'No se pudo conectar ('+((e&&(e.type||e.message))||'error')+'). Revisá la conexión y probá de nuevo.';document.getElementById('lerr').textContent=msg;document.getElementById('lobby').hidden=false;document.getElementById('livebar').hidden=true;NET=null}
 {const lsh=document.getElementById('lsh'),lhair=document.getElementById('lhair');const sw=(box,arr,key)=>{arr.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.style.background='#'+c.toString(16).padStart(6,'0');b.setAttribute('aria-label',key+' '+(i+1));b.className=(ME.cfg[key]||0)===i?'on':'';b.addEventListener('click',()=>{ME.cfg[key]=i;[...box.children].forEach((x,j)=>x.className=j===i?'on':'')});box.appendChild(b)})};sw(lsh,PAL.shorts,'shorts');sw(lhair,PAL.hair,'hair');
  const lobby=document.getElementById('lobby'),lname=document.getElementById('lname'),lroom=document.getElementById('lroom');
@@ -866,6 +866,94 @@ const COLN={rojo:0xc0392b,roja:0xc0392b,azul:0x2f6fa8,celeste:0x7fc4e8,verde:0x5
 function mkE(geo,m,g,x,y,z,sh=true){const me=new THREE.Mesh(geo,m);me.position.set(x,y,z);me.castShadow=sh;me.receiveShadow=true;g.add(me);return me}
 const bxE=(g,w,h,d,m,x,y,z)=>mkE(new THREE.BoxGeometry(w,h,d),m,g,x,y,z);
 const cyE=(g,r1,r2,h,m,x,y,z,n=16)=>mkE(new THREE.CylinderGeometry(r1,r2,h,n),m,g,x,y,z);
+// Figura a escala humana. El origen coincide con las plantas de los pies.
+function buildSwimmer(group, color) {
+ const skin = CM(0xc58763), hair = CM(0x37261f);
+ const swimsuit = CM(color ?? 0x1b8c88), eyes = CM(0x382721), lips = CM(0x9f574d);
+ const sphere = new THREE.SphereGeometry(1, 20, 16);
+ function oval(parent, material, x, y, z, rx, ry, rz) {
+  const mesh = mkE(sphere, material, parent, x, y, z);
+  mesh.scale.set(rx, ry, rz);
+  return mesh;
+ }
+ function link(parent, material, start, end, r1, r2) {
+  const from = new THREE.Vector3(...start), to = new THREE.Vector3(...end);
+  const axis = to.clone().sub(from);
+  const mesh = cyE(parent, r2, r1, axis.length(), material, 0, 0, 0);
+  mesh.position.copy(from).lerp(to, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+ }
+ function profile(material, rings, depth) {
+  const points = rings.map(([y, r]) => new THREE.Vector2(r, y));
+  const mesh = mkE(new THREE.LatheGeometry(points, 32), material, group, 0, 0, 0);
+  mesh.scale.z = depth;
+ }
+ // Silueta y bikini; las bandas siguen el perfil del cuerpo.
+ profile(skin, [[.78,.09],[.86,.18],[.94,.19],[1.04,.15],[1.12,.135],
+  [1.21,.15],[1.30,.173],[1.37,.18],[1.41,.17],[1.44,.10],[1.45,.045]], .74);
+ profile(swimsuit, [[.78,.093],[.86,.183],[.92,.193],[.95,.188]], .76);
+ profile(swimsuit, [[1.235,.16],[1.27,.174],[1.32,.182],[1.345,.182]], .78);
+ link(group, skin, [0,1.41,0], [0,1.52,0], .061, .05);
+ const head = new THREE.Group();
+ head.position.set(0,1.596,.004);
+ head.rotation.y = -.16;
+ group.add(head);
+ const face = sphere.clone();
+ const points = face.attributes.position;
+ for (let i = 0; i < points.count; i++) {
+  const y = points.getY(i);
+  if (y < 0) points.setX(i, points.getX(i) * (1 + .24 * y));
+ }
+ face.computeVertexNormals();
+ const faceMesh = mkE(face, skin, head, 0, 0, .015);
+ faceMesh.scale.set(.102, .135, .094);
+ oval(head, skin, 0,-.014,.106,.015,.022,.018);
+ oval(head, lips, 0,-.052,.102,.023,.004,.005);
+ const cap = mkE(new THREE.SphereGeometry(1,24,14,0,Math.PI*2,0,Math.PI*.53),
+  hair, head, 0,.026,-.003);
+ cap.scale.set(.107,.119,.102);
+ cap.rotation.x = -.36;
+ oval(head,hair,-.069,.071,.062,.046,.076,.031).rotation.z = -.67;
+ oval(head, hair, 0,.051,-.068,.098,.094,.069);
+ oval(head, hair, .012,.133,-.077,.067,.061,.064);
+ for (const side of [-1,1]) {
+  oval(head, skin, side*.098,-.006,.003,.017,.029,.015);
+  oval(head, eyes, side*.04,.011,.101,.013,.0065,.004);
+  oval(head, hair, side*.043,.032,.10,.018,.003,.004).rotation.z = side*.09;
+  link(group, swimsuit, [side*.103,1.33,.124], [side*.120,1.39,.098], .012,.012);
+  link(group, swimsuit, [side*.120,1.39,.098], [side*.123,1.424,0], .012,.011);
+  link(group, swimsuit, [side*.123,1.424,0], [side*.106,1.33,-.113], .011,.012);
+  const shoulder=[side*.156,1.349,0], elbow=[side*.31,1.18,.055];
+  const wrist=[side*.46,1.21,.19 + side*.025];
+  oval(group,skin,...shoulder,.065,.067,.064);
+  link(group,skin,shoulder,elbow,.06,.043);
+  oval(group,skin,...elbow,.044,.045,.044);
+  link(group,skin,elbow,wrist,.043,.028);
+  oval(group,skin,...wrist,.057,.024,.046);
+  const hip=[side*.10,.843,0], knee=[side*.108,.48,.045], ankle=[side*.12,.085,-.014];
+  link(group,skin,hip,knee,.091,.055);
+  oval(group,skin,...knee,.055,.054,.055);
+  link(group,skin,knee,ankle,.054,.033);
+  oval(group,skin,side*.12,.056,.041,.044,.038,.105);
+ }
+}
+// La figura pertenece a la sala. Los muebles guardados por el anfitrión no la reemplazan.
+let roomSwimmer = null;
+function showRoomSwimmer(room) {
+ const visible = room === 'SBUMATIAS';
+ if (visible && !roomSwimmer) {
+  roomSwimmer = new THREE.Group();
+  roomSwimmer.name = 'Bañista de SBUMATIAS';
+  buildSwimmer(roomSwimmer);
+  roomSwimmer.position.set(1.86, WATER - 1.18, 5.32);
+  roomSwimmer.rotation.y = -.2;
+  S.add(roomSwimmer);
+ }
+ if (roomSwimmer) {
+  roomSwimmer.visible = visible;
+  R.shadowMap.needsUpdate = true;
+ }
+}
 const CAT={
  silla:{n:'silla',al:['silla','sillas'],fp:[.5,.5],b:(g,c)=>{const m=CM(c||0xb98d63);bxE(g,.46,.05,.46,m,0,.45,0);bxE(g,.46,.45,.05,m,0,.7,.21);[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2]].forEach(([x,z])=>bxE(g,.04,.45,.04,M.dark,x,.22,z))}},
  sillon:{n:'sillón',al:['sillon','sillón','butaca','sofa','sofá'],fp:[.85,.8],b:(g,c)=>{const m=CM(c||0xe8e0d0);bxE(g,.85,.3,.8,M.wood,0,.15,0);bxE(g,.75,.14,.65,m,0,.37,.03);bxE(g,.85,.45,.14,m,0,.6,.33);bxE(g,.12,.3,.75,m,-.36,.52,0);bxE(g,.12,.3,.75,m,.36,.52,0)}},
